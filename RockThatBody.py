@@ -1,8 +1,7 @@
-import os, sys, re, shutil, difflib, tempfile, requests
+import os, sys, re, shutil, difflib, colorsys, requests
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
-import pyfiglet
 
 AUDIO_FILE   = "Rock That Body.mp3" #nombre de la cancion
 START_TIME   = 15
@@ -62,17 +61,20 @@ def find_closest_lrc(song_title: str, folder: str) -> str | None:
     closest = difflib.get_close_matches(song_title, bases, n=1, cutoff=0.4)
     return os.path.join(folder, closest[0] + ".lrc") if closest else None
 
-def parse_lrc(path: str):
+def parse_lrc_text(text: str):
     pattern = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)")
     out = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            m = pattern.match(line.strip())
-            if m:
-                mins, secs, txt = m.groups()
-                t = int(mins)*60 + float(secs) + LYRIC_OFFSET
-                out.append((max(0.0, t), txt.strip()))
+    for line in text.splitlines():
+        m = pattern.match(line.strip())
+        if m:
+            mins, secs, txt = m.groups()
+            t = int(mins)*60 + float(secs) + LYRIC_OFFSET
+            out.append((max(0.0, t), txt.strip()))
     return sorted(out)
+
+def parse_lrc(path: str):
+    with open(path, "r", encoding="utf-8") as f:
+        return parse_lrc_text(f.read())
 
 class DancingCharacter:
     def __init__(self):
@@ -153,7 +155,6 @@ artist_guess, title_guess = ("", base)
 if "-" in base:
     artist_guess, title_guess = [x.strip() for x in base.split("-", 1)]
 
-lyrics_path = None
 lrc_text = None
 
 # Try LRCLIB first
@@ -170,29 +171,28 @@ else:
         print("✗ NetEase: No lyrics found")
 
 if lrc_text:
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".lrc")
-    tmp.write(lrc_text.encode("utf-8")); tmp.close()
-    lyrics_path = tmp.name
+    lyrics = parse_lrc_text(lrc_text)
     print("Synced lyrics loaded successfully!")
 else:
     # Try local files as last resort
     match = find_closest_lrc(title_guess, LRC_FOLDER)
     if match:
-        lyrics_path = match
+        lyrics = parse_lrc(match)
         print(f"Using closest local match: {match}")
     else:
+        lyrics = []
         print("No lyrics found online or locally.")
         print("Try:")
         print("1. Check the song name format")
         print("2. Download .lrc file manually to ~/lyrics folder")
         print("3. Adjust AUDIO_FILE name to match online databases")
-
-lyrics = parse_lrc(lyrics_path) if lyrics_path else []
 data, samplerate = sf.read(AUDIO_FILE, dtype="float32")
 
 if data.ndim > 1:
     data = np.mean(data, axis=1)
-data = data / np.max(np.abs(data))
+peak = np.max(np.abs(data))
+if peak > 0:
+    data = data / peak
 
 start_idx = int(START_TIME * samplerate)
 lyric_index = 0
@@ -202,11 +202,9 @@ for i, (t, _) in enumerate(lyrics):
         lyric_index = max(0, i - 1)
         break
 
-def hsv_to_rgb(h,s,v):
-    i = int(h*6); f = h*6 - i
-    p = int(255*v*(1-s)); q = int(255*v*(1-f*s)); t = int(255*v*(1-(1-f)*s))
-    v = int(255*v); i = i % 6
-    return [(v,t,p),(q,v,p),(p,v,t),(p,q,v),(t,p,v),(v,p,q)][i]
+def hsv_to_rgb(h, s, v):
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    return int(r * 255), int(g * 255), int(b * 255)
 
 def colorize(text, r,g,b):
     return f"\033[38;2;{r};{g};{b}m{text}\033[0m"
