@@ -1,4 +1,4 @@
-import os, sys, re, shutil, difflib, colorsys, requests
+import os, sys, re, shutil, difflib, colorsys, argparse, requests
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
@@ -8,6 +8,20 @@ START_TIME   = 15
 BLOCKSIZE    = 2048
 LYRIC_OFFSET = -1.7
 LRC_FOLDER   = os.path.expanduser("~/lyrics")
+
+# Permite pasar la cancion y ajustes por linea de comandos.
+_parser = argparse.ArgumentParser(
+    description="Rock That Body - reproductor de musica en terminal")
+_parser.add_argument("file", nargs="?", default=AUDIO_FILE,
+                     help="ruta al archivo de audio (.mp3, .wav...)")
+_parser.add_argument("--start", type=float, default=START_TIME,
+                     help="segundo en el que empieza la reproduccion")
+_parser.add_argument("--offset", type=float, default=LYRIC_OFFSET,
+                     help="ajuste (s) para sincronizar las letras")
+_args = _parser.parse_args()
+AUDIO_FILE   = _args.file
+START_TIME   = _args.start
+LYRIC_OFFSET = _args.offset
 
 def fetch_lrc_from_lrclib(title: str, artist: str = "") -> str | None:
     try:
@@ -186,7 +200,11 @@ else:
         print("1. Check the song name format")
         print("2. Download .lrc file manually to ~/lyrics folder")
         print("3. Adjust AUDIO_FILE name to match online databases")
-data, samplerate = sf.read(AUDIO_FILE, dtype="float32")
+try:
+    data, samplerate = sf.read(AUDIO_FILE, dtype="float32")
+except Exception as e:
+    print(f"Error: no se pudo abrir el audio '{AUDIO_FILE}': {e}")
+    sys.exit(1)
 
 if data.ndim > 1:
     data = np.mean(data, axis=1)
