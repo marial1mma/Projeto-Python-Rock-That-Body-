@@ -3,6 +3,10 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
+# En Windows, habilita el procesamiento de secuencias de color ANSI.
+if os.name == "nt":
+    os.system("")
+
 AUDIO_FILE   = "Rock That Body.mp3" #nombre de la cancion
 START_TIME   = 15
 BLOCKSIZE    = 2048
@@ -231,12 +235,26 @@ def dim_color(text, r, g, b, factor=0.4):
     rr = int(r*factor); gg = int(g*factor); bb = int(b*factor)
     return f"\033[38;2;{rr};{gg};{bb}m{text}\033[0m"
 
+try:
+    from wcwidth import wcswidth as _wcswidth
+except ImportError:
+    _wcswidth = None
+
+def _display_width(text):
+    """Ancho real en columnas (los emojis ocupan 2); cae a len() si no hay wcwidth."""
+    if _wcswidth is not None:
+        w = _wcswidth(text)
+        if w >= 0:
+            return w
+    return len(text)
+
 def center_text(text, width):
-    """Center text within given width"""
-    if len(text) >= width:
+    """Centra el texto considerando el ancho real de emojis/caracteres anchos."""
+    text_width = _display_width(text)
+    if text_width >= width:
         return text
-    padding = (width - len(text)) // 2
-    return " " * padding + text + " " * (width - len(text) - padding)
+    padding = (width - text_width) // 2
+    return " " * padding + text + " " * (width - text_width - padding)
 
 def create_dancing_display(play_time, r, g, b):
     """Create the dancing character display with enhanced visual effects"""
