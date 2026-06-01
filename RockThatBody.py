@@ -1,4 +1,4 @@
-import os, sys, re, shutil, difflib, colorsys, argparse, requests
+import os, sys, re, shutil, difflib, colorsys, argparse, threading, requests
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
@@ -432,17 +432,19 @@ def callback(outdata, frames, time_info, status):
         raise sd.CallbackStop
     else:
         outdata[:,0] = chunk
-    
+    start_idx += frames
+
+
+def draw_once():
+    """Construye y dibuja un frame de la interfaz a partir del estado actual.
+    Se ejecuta en el hilo de render, no en el callback de audio."""
+    global lyric_index
     play_time = start_idx / samplerate
-    
-    # Start dancing when music starts
-    if not dancer.dancing:
-        dancer.start_dancing()
-    
+
     if lyrics:
         while lyric_index + 1 < len(lyrics) and play_time >= lyrics[lyric_index + 1][0]:
             lyric_index += 1
-    
+
     # More dynamic color transitions
     hue = (play_time * 0.1) % 1.0  # Smooth color transition
     saturation = 0.7 + 0.3 * np.sin(play_time * 0.5)  # Pulsing saturation
@@ -520,19 +522,32 @@ def callback(outdata, frames, time_info, status):
     
     sys.stdout.write("\033[H\033[J" + "\n".join(screen))
     sys.stdout.flush()
-    
-    start_idx += frames
+
+
+def render_loop(stop_event):
+    """Bucle de dibujo en un hilo aparte (~30 fps) para no bloquear el audio."""
+    dancer.start_dancing()
+    while not stop_event.is_set():
+        draw_once()
+        stop_event.wait(1 / 30)
+
 
 # Start the music player
 print(f"🎵 Starting playback: {AUDIO_FILE}")
 print("Press Ctrl+C to stop")
 
+_stop_render = threading.Event()
+_render_thread = threading.Thread(target=render_loop, args=(_stop_render,), daemon=True)
+
 try:
+    _render_thread.start()
     with sd.OutputStream(channels=1, samplerate=samplerate,
                         callback=callback, blocksize=BLOCKSIZE, latency="low"):
         sd.sleep(int((len(data) - start_idx) / samplerate * 1000))
 except KeyboardInterrupt:
     print("\n🎵 Playback stopped by user")
 finally:
+    _stop_render.set()
+    _render_thread.join(timeout=1)
     dancer.stop_dancing()
     print("🎵 Thanks for listening!")
